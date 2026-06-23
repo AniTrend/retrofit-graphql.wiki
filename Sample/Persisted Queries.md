@@ -1,12 +1,29 @@
 # Automatic Persisted Queries
 
+## Codegen Approach
+
+When using the codegen plugin with `generateHashes = true` (the default), SHA-256 hashes are generated as constants in `GraphQLHashes`. Use these with `GraphQLRequest.withPersistedQuery()`:
+
+```kotlin
+val request = GetMarketPlaceApps.request(first = 15, after = null)
+    .withPersistedQuery(sha256Hash = GraphQLHashes.GetMarketPlaceApps)
+
+// For APQ negotiation, send a GET request with the hash first.
+// If the server responds with PersistedQueryNotFound, fall back to
+// the full POST request with the document body.
+```
+
+The generated `GraphQLHashes` class provides SHA-256 hashes for all operations, computed from the document text at build time.
+
+## Asset-Based Approach
+
 Persisted queries allows clients to use HTTP GET instead of HTTP POST, making it easier to cache in a CDN (which might not allow caching of HTTP POST). The automated part is that the protocol allows clients to register new query id:s on the fly, so they do not have to be known by the server beforehand.
 
 Apollo outlines the protocol in a blog post: [Improve GraphQL Performance with Automatic Persisted Queries](https://blog.apollographql.com/improve-graphql-performance-with-automatic-persisted-queries-c31d27b8e6ea). And the exact protocol can be found here: [Persisted Query support with Apollo Link](https://github.com/apollographql/apollo-link-persisted-queries)
 
 Due to the declarative nature of Retrofit services and that the details of the protocol can differ depending on the backend, It would not make sense if this library did the persisted query negotiation under the hood. Therefore it requires some setup on your part.
 
-### Implementation
+### Implementation (Asset-Based)
 
 Since one query potentially require two web requests, there will also be two methods in the Retrofit service declaration
 

@@ -1,42 +1,52 @@
 # Getting Started
 
-Create a retrofit interface method and annotate them with the `@GraphQuery` annotation using the name of the `.graphql` file name as the value parameter. e.g.
+retrofit-graphql supports two workflows for executing GraphQL operations with Retrofit:
+
+1. **Code Generation (recommended)** — Build-time generation of operation constants, variable classes, and typed request helpers from `.graphql` files.
+2. **Asset-Based Queries** — Runtime discovery of `.graphql` files from `assets/` using `@GraphQuery` annotations.
+
+This guide covers both approaches.
+
+## Quick Start: Code Generation
+
+### 1. Apply the plugin and add dependencies
 
 ```kotlin
-internal enum class EndpointType(val url: HttpUrl) {
-    GITHUB(BuildConfig.github.toHttpUrl()),
-    BUCKET(BuildConfig.bucket.toHttpUrl());
-
-    companion object {
-        const val BASE_ENDPOINT_PATH = "/graphql"
-    }
+plugins {
+    id("co.anitrend.retrofit.graphql.codegen") version "{tag}"
 }
 
-internal interface MarketPlaceRemoteSource {
-
-    @POST(EndpointType.BASE_ENDPOINT_PATH)
-    @GraphQuery("GetMarketPlaceApps")
-    suspend fun getMarketPlaceApps(
-        @Body builder: QueryContainerBuilder
-    ): Response<GraphContainer<MarketPlaceListings>>
-}   
+dependencies {
+    implementation("com.github.AniTrend.retrofit-graphql:runtime:{tag}")
+    implementation("com.github.AniTrend.retrofit-graphql:api:{tag}")
+}
 ```
 
-The model creation is up to the developer, this is where `retrofit-graphql` differs from `apollo`, this way you can design your models in anyway you desire.
-There are tools available to aid in the task of creating models from JSON. 
+### 2. Configure the DSL
 
-For Kotlin there is [JSON To Kotlin Class](https://plugins.jetbrains.com/plugin/9960-json-to-kotlin-class-jsontokotlinclass-), a plugin for the IDEA product family.
-There are also numerous tools available online e.g [jsonschema2pojo](http://www.jsonschema2pojo.org/). One can always start from there and then modify the automatically generated output.
+```kotlin
+retrofitGraphQL {
+    packageName.set("co.anitrend.retrofit.graphql.generated")
+    schema.set(file("src/main/graphql/schema.graphql"))
+    operations.from(fileTree("src/main/graphql") {
+        include("**/*.graphql")
+    })
+    common {
+        generateVariables.set(true)
+    }
+    scalars {
+        map("DateTime", "kotlin.String")
+        map("GitObjectID", "kotlin.String")
+    }
+}
+```
 
-By default the library supplies you with a `QueryContainerBuilder` which is a holder for your GraphQL variables, operations and request. Also __two__ basic top level models, which you don't have to use if you want to design your own:
+### 3. Define your `.graphql` files
 
-## QueryContainerBuilder
-
-Suggest using this as is, but if you want to make your own that's not a problem either. The QueryContainerBuilder is used as follows:
-
-_Given a .graphql files such as the following:_
+Place operation files under `src/main/graphql/`:
 
 ```graphql
+# src/main/graphql/queries/GetMarketPlaceApps.graphql
 query GetMarketPlaceApps($first: Int, $after: String, $before: String) {
     marketplaceListings(first: $first, after: $after, before: $before) {
         edges {
@@ -53,42 +63,91 @@ query GetMarketPlaceApps($first: Int, $after: String, $before: String) {
 }
 ```
 
-_Adding parameters to the request would be done as follows:_
+### 4. Wire the converter
 
 ```kotlin
-val queryBuilder = QueryContainerBuilder()
-            .putVariable("first", 15)
-// or alternatively you can add a map
-val queryBuilder = QueryContainerBuilder()
-            .putVariables(
-                mapOf(
-                    "first" to 15,
-                    "after" to "some_cursor_id"
-                )
-            )
+val factory = GraphConverter.create(
+    context = context,
+    registry = GeneratedGraphQLRegistry,
+)
+
+val retrofit = Retrofit.Builder()
+    .addConverterFactory(factory)
+    .baseUrl(baseUrl)
+    .build()
 ```
 
-The `QueryContainerBuilder` is then passed into your retrofit interface method as a parameter and that's it! Just like you would with any ordinary retrofit method.
-
-#### GraphError
-
-Common GraphQL error that makes use of extension functions
+### 5. Define your Retrofit interface
 
 ```kotlin
-/**
- * Converts the response error response into an object.
- *
- * @return The error object, or null if an exception was encountered
- *
- * @see GraphError
- */
+interface GitHubService {
+    @POST("/graphql")
+    suspend fun getMarketPlaceApps(
+        @Body request: GraphQLRequest<GetMarketPlaceAppsVariables>,
+    ): Response<GraphContainer<MarketPlaceListings>>
+}
+```
+
+### 6. Make the request
+
+```kotlin
+val request = GetMarketPlaceApps.request(
+    first = 15,
+    after = cursor,
+)
+val response = service.getMarketPlaceApps(request)
+```
+
+The generated `.request(...)` factory returns a `GraphQLRequest<GetMarketPlaceAppsVariables>` with type-safe named parameters. Nullable parameters default to `null`.
+
+See [Code Generation](Codegen) for the full DSL reference and [Switching to Codegen](Codegen-Migration) for migrating from the asset-based workflow.
+
+## Understanding the Generated Output
+
+When `generateVariables = true`, the plugin generates:
+
+| Output | Description |
+|--------|-------------|
+| `GeneratedGraphQLRegistry` | `GraphQLDocumentRegistry` implementation — provides document text and APQ hashes |
+| Operation objects (e.g. `GetMarketPlaceApps`) | Constants: `.document`, `.name`, `.hash`; factory: `.request(...)` |
+| Variable classes (e.g. `GetMarketPlaceAppsVariables`) | Data class implementing `GraphQLVariables` |
+| Enum classes | GraphQL enum types as Kotlin enum classes |
+| Input object classes | GraphQL input types as Kotlin data classes |
+
+## Model Design
+
+The model creation is up to the developer — this is where retrofit-graphql differs from Apollo. You design your own response models and the library handles the request side.
+
+Tools to help:
+- [JSON To Kotlin Class](https://plugins.jetbrains.com/plugin/9960-json-to-kotlin-class-jsontokotlinclass-) — IntelliJ plugin
+- [jsonschema2pojo](http://www.jsonschema2pojo.org/) — Online tool
+
+## GraphContainer
+
+The top-level GraphQL response wrapper:
+
+```kotlin
+data class GraphContainer<T>(
+    val data: T? = null,
+    val errors: List<GraphError>? = null,
+    val extensions: Map<Any, Any>? = null,
+)
+```
+
+Use it as your Retrofit return type with your own model as the type parameter.
+
+## GraphError
+
+Common GraphQL error handling:
+
+```kotlin
 fun Response<*>?.getError(): List<GraphError>? {
     try {
         if (this != null) {
             val responseBody = errorBody()
             val message = responseBody?.string()
             if (responseBody != null && !message.isNullOrBlank()) {
-                val graphErrors= message.getGraphQLError()
+                val graphErrors = message.getGraphQLError()
                 if (graphErrors != null)
                     return graphErrors
             }
@@ -98,23 +157,53 @@ fun Response<*>?.getError(): List<GraphError>? {
     }
     return null
 }
+```
 
-@Throws(JsonSyntaxException::class)
-private fun String.getGraphQLError(): List<GraphError>? {
-    val tokenType = object : TypeToken<GraphContainer<*>>() {}.type
-    val graphContainer = Gson().fromJson<GraphContainer<*>>(this, tokenType)
-    return graphContainer.errors
+## Alternative: Asset-Based Queries
+
+If you prefer runtime file discovery from `assets/` without code generation:
+
+### 1. Add dependencies
+
+```kotlin
+dependencies {
+    implementation("com.github.AniTrend.retrofit-graphql:runtime:{tag}")
+    implementation("com.github.AniTrend.retrofit-graphql:api:{tag}")
+    implementation("com.github.AniTrend.retrofit-graphql:annotations:{tag}")
 }
 ```
 
-#### GraphContainer
+### 2. Place `.graphql` files in assets
 
-Similar to the top level GraphQL response, but the data type is generic to allow easy reuse.
+```
+src/main/assets/graphql/queries/GetMarketPlaceApps.graphql
+```
+
+### 3. Annotate your Retrofit method
 
 ```kotlin
-data class GraphContainer<T>(
-    val data: T? = null,
-    val errors: List<GraphError>? = null,
-    val extensions: Map<Any, Any>? = null
-)
+@POST("/graphql")
+@GraphQuery("GetMarketPlaceApps")
+suspend fun getMarketPlaceApps(
+    @Body builder: QueryContainerBuilder,
+): Response<GraphContainer<MarketPlaceListings>>
 ```
+
+### 4. Build the request with QueryContainerBuilder
+
+```kotlin
+val builder = QueryContainerBuilder()
+    .putVariable("first", 15)
+    .putVariable("after", "some_cursor_id")
+
+val response = service.getMarketPlaceApps(builder)
+```
+
+The `QueryContainerBuilder` is a holder for GraphQL variables, operation name, and persisted query extensions. It remains fully supported for projects that prefer manual construction.
+
+## Further Reading
+
+- [Code Generation](Codegen) — Full codegen DSL reference
+- [Switching to Codegen](Codegen-Migration) — Migrating from asset-based to codegen
+- [GraphQL File Uploads](GraphQL-File-Uploads) — Multipart upload patterns
+- [Persisted Queries](Persisted-Queries) — APQ protocol setup

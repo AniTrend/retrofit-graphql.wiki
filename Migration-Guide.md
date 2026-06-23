@@ -6,15 +6,15 @@ retrofit-graphql v2.x introduces a modular architecture. The old `:library` modu
 
 If you use all library features and want no code changes:
 
-```groovy
+```kotlin
 // Old
 dependencies {
-    implementation 'com.github.anitrend:retrofit-graphql:2.x'
+    implementation("com.github.anitrend:retrofit-graphql:2.x")
 }
 
 // New — same artifact, same API. Deprecated but fully functional.
 dependencies {
-    implementation 'com.github.anitrend:retrofit-graphql:2.x'
+    implementation("com.github.anitrend:retrofit-graphql:2.x")
 }
 ```
 
@@ -24,13 +24,13 @@ The aggregator is deprecated but will receive critical fixes for the foreseeable
 
 Migrate to individual modules for smaller build footprint and clearer dependencies:
 
-```groovy
+```kotlin
 // Asset-based GraphQL queries (traditional approach)
 dependencies {
-    implementation project(':runtime')        // Retrofit converter
-    implementation project(':api')            // QueryContainerBuilder, GraphQLOperation
-    implementation project(':android-assets') // GraphProcessor, asset discovery
-    implementation project(':annotations')    // @GraphQuery annotation
+    implementation(project(":runtime"))        // Retrofit converter
+    implementation(project(":api"))            // QueryContainerBuilder, GraphQLOperation
+    implementation(project(":android-assets")) // GraphProcessor, asset discovery
+    implementation(project(":annotations"))    // @GraphQuery annotation
 }
 ```
 
@@ -38,23 +38,30 @@ dependencies {
 
 v2.x adds optional build-time code generation:
 
-```groovy
+```kotlin
 plugins {
-    id 'co.anitrend.retrofit.graphql.codegen' version '2.x'
+    id("co.anitrend.retrofit.graphql.codegen") version "2.x"
 }
 
 dependencies {
-    implementation project(':runtime')
-    implementation project(':api')
-    implementation project(':annotations')
-    // android-assets NOT needed — codegen replaces asset discovery
+    implementation(project(":runtime"))
+    implementation(project(":api"))
+    // :annotations and :android-assets NOT required for codegen-only consumers
+    // (they are pulled transitively via :runtime)
 }
 
 retrofitGraphQL {
-    packageName 'your.package.generated'
-    schema file('src/main/graphql/schema.graphql')
-    operations.from fileTree('src/main/graphql') {
-        include '**/*.graphql'
+    packageName.set("your.package.generated")
+    schema.set(file("src/main/graphql/schema.graphql"))
+    operations.from(fileTree("src/main/graphql") {
+        include("**/*.graphql")
+    })
+    common {
+        generateVariables.set(true)
+    }
+    scalars {
+        map("DateTime", "kotlin.String")
+        map("GitObjectID", "kotlin.String")
     }
 }
 ```
@@ -70,6 +77,8 @@ val factory = GraphConverter.create(
 )
 ```
 
+> When `generateVariables = true`, the plugin also generates variable classes, input object classes, and `.request(...)` factory methods. See [Code Generation](Codegen) for details.
+
 ## Import Changes
 
 | Old (`io.github.wax911.library.*`) | New (`co.anitrend.retrofit.graphql.*`) |
@@ -83,7 +92,7 @@ val factory = GraphConverter.create(
 
 | Module | Purpose | Required for codegen? |
 |--------|---------|----------------------|
-| `:annotations` | `@GraphQuery` annotation | Yes |
+| `:annotations` | `@GraphQuery` annotation | No (only for asset-based queries) |
 | `:api` | Public API interfaces and models | Yes |
 | `:runtime` | Retrofit Converter.Factory | Yes |
 | `:android-assets` | Asset-based query discovery | No (use codegen instead) |
@@ -95,5 +104,7 @@ val factory = GraphConverter.create(
 ## Further Reading
 
 - [MIGRATION.md](https://github.com/AniTrend/retrofit-graphql/blob/develop/MIGRATION.md) — comprehensive migration guide in the main repo
-- [Getting Started](Getting-Started) — asset-based workflow
+- [Code Generation](Codegen) — full codegen DSL reference
+- [Switching to Codegen](Codegen-Migration) — migrate from asset-based to codegen
+- [Getting Started](Getting-Started) — quick start guide
 - [Home](Home) — project overview
