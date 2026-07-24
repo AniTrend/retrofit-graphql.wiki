@@ -51,6 +51,7 @@ retrofitGraphQL {
     })
     common {
         generateVariables.set(true)
+        generateResponses.set(true) // optional response model generation
     }
     scalars {
         // Map any custom scalars in your schema
@@ -119,6 +120,14 @@ suspend fun getMarketPlaceApps(
 ): Response<GraphContainer<MarketPlaceListings>>
 ```
 
+If you enable `generateResponses`, you can also replace hand-written payload DTOs with generated operation-scoped response models:
+
+```kotlin
+suspend fun getMarketPlaceApps(
+    @Body request: GraphQLRequest<GetMarketPlaceAppsVariables>,
+): Response<GraphContainer<GetMarketPlaceAppsData>>
+```
+
 ## Step 7: Update Call Sites
 
 Replace `QueryContainerBuilder` with generated request helpers:
@@ -165,7 +174,8 @@ You don't have to migrate everything at once. Both workflows can coexist:
 
 1. Apply the codegen plugin alongside existing `@GraphQuery` usage.
 2. Migrate one operation at a time — remove `@GraphQuery` from a method and switch to `GraphQLRequest`.
-3. Once all operations are migrated, remove `:annotations` and `:android-assets` direct dependencies.
+3. Enable `generateResponses` only for operations where you want generated payload models.
+4. Once all operations are migrated, remove `:annotations` and `:android-assets` direct dependencies.
 
 ## Further Reading
 

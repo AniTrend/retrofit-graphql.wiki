@@ -21,6 +21,7 @@ Starting with v2.x, the library has been split into composable modules. The old 
 **New capabilities in v2.x:**
 - **Code Generation Plugin** — Replace `.graphql` files in `assets/` with build-time generated types. Apply `id("co.anitrend.retrofit.graphql.codegen")` to your project. See [Code Generation](Codegen) for the full guide.
 - **Type-Safe Request Helpers** — Generated operation objects provide `.request(...)` factory methods returning `GraphQLRequest<TVariables>` with named, type-safe parameters.
+- **Optional Response Models** — Enable `generateResponses` to generate kotlinx-serializable `{OperationName}Data` classes that match each operation's JSON shape, including aliases, conditionals, and abstract GraphQL types.
 - **Enum Class Generation** — GraphQL enum types generate as Kotlin enum classes.
 - **Scalar Mappings** — Map custom GraphQL scalars to Kotlin types via `scalars { map("DateTime", "kotlin.String") }` in the DSL.
 - **Smaller Footprint** — Depend only on the modules your project needs.

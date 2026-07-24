@@ -58,6 +58,7 @@ retrofitGraphQL {
     })
     common {
         generateVariables.set(true)
+        generateResponses.set(true) // optional response model generation
     }
     scalars {
         map("DateTime", "kotlin.String")
@@ -77,7 +78,9 @@ val factory = GraphConverter.create(
 )
 ```
 
-> When `generateVariables = true`, the plugin also generates variable classes, input object classes, and `.request(...)` factory methods. See [Code Generation](Codegen) for details.
+> When `generateVariables = true`, the plugin also generates variable classes, input object classes, and `.request(...)` factory methods. When `generateResponses = true`, it also generates operation-scoped `{OperationName}Data` response model classes. See [Code Generation](Codegen) for details.
+
+Generated response models are operation-scoped, not schema-wide. They preserve aliases, conditional nullable fields, and GraphQL interface or union branches using sealed interfaces with `__typename`-based polymorphism.
 
 ## Import Changes
 
