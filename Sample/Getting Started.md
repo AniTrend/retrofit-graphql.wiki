@@ -2,8 +2,8 @@
 
 retrofit-graphql supports two workflows for executing GraphQL operations with Retrofit:
 
-1. **Code Generation (recommended)** — Build-time generation of operation constants, variable classes, and typed request helpers from `.graphql` files.
-2. **Asset-Based Queries** — Runtime discovery of `.graphql` files from `assets/` using `@GraphQuery` annotations.
+1. **Code Generation (backend-neutral)** — Build-time generation of operation constants, variable classes, and typed request helpers from `.graphql` files, used with `GraphQLConverterFactory` and an explicit `GraphQLTransportCodec`.
+2. **Asset-Based Queries (legacy, `:compat`)** — Runtime discovery of `.graphql` files from `assets/` using `@GraphQuery` annotations through the deprecated `GraphConverter`.
 
 This guide covers both approaches.
 
@@ -19,6 +19,7 @@ plugins {
 dependencies {
     implementation("com.github.AniTrend.retrofit-graphql:runtime:{tag}")
     implementation("com.github.AniTrend.retrofit-graphql:api:{tag}")
+    implementation("com.github.AniTrend.retrofit-graphql:serialization-kotlinx:{tag}") // or :serialization-gson
 }
 ```
 
@@ -33,6 +34,8 @@ retrofitGraphQL {
     })
     common {
         generateVariables.set(true)
+        // serializationBackend is strict and used as-is: NONE stays plain (no auto-selection)
+        serializationBackend.set(SerializationBackend.KOTLINX)  // or GSON or NONE
     }
     scalars {
         map("DateTime", "kotlin.String")
@@ -65,9 +68,11 @@ query GetMarketPlaceApps($first: Int, $after: String, $before: String) {
 
 ### 4. Wire the converter
 
+The backend-neutral factory requires an explicit codec; there is no default backend:
+
 ```kotlin
-val factory = GraphConverter.create(
-    context = context,
+val factory = GraphQLConverterFactory.create(
+    codec = KotlinxGraphQLTransportCodec(),   // or GsonGraphQLTransportCodec()
     registry = GeneratedGraphQLRegistry,
 )
 
@@ -79,12 +84,14 @@ val retrofit = Retrofit.Builder()
 
 ### 5. Define your Retrofit interface
 
+Use the neutral request/response contracts:
+
 ```kotlin
 interface GitHubService {
     @POST("/graphql")
     suspend fun getMarketPlaceApps(
-        @Body request: GraphQLRequest<GetMarketPlaceAppsVariables>,
-    ): Response<GraphContainer<MarketPlaceListings>>
+        @Body request: GraphQLOperationRequest<GetMarketPlaceAppsVariables>,
+    ): Response<GraphQLResponse<MarketPlaceListings>>
 }
 ```
 
@@ -98,7 +105,7 @@ val request = GetMarketPlaceApps.request(
 val response = service.getMarketPlaceApps(request)
 ```
 
-The generated `.request(...)` factory returns a `GraphQLRequest<GetMarketPlaceAppsVariables>` with type-safe named parameters. Nullable parameters default to `null`.
+The generated `.request(...)` factory returns a `GraphQLOperationRequest<GetMarketPlaceAppsVariables>` with type-safe named parameters. Nullable parameters default to `null`.
 
 See [Code Generation](Codegen) for the full DSL reference and [Switching to Codegen](Codegen-Migration) for migrating from the asset-based workflow.
 
@@ -122,9 +129,23 @@ Tools to help:
 - [JSON To Kotlin Class](https://plugins.jetbrains.com/plugin/9960-json-to-kotlin-class-jsontokotlinclass-) — IntelliJ plugin
 - [jsonschema2pojo](http://www.jsonschema2pojo.org/) — Online tool
 
-## GraphContainer
+## GraphQLResponse (backend-neutral)
 
-The top-level GraphQL response wrapper:
+The neutral top-level response wrapper:
+
+```kotlin
+data class GraphQLResponse<T>(
+    val data: GraphQLData<T> = GraphQLData.Absent,
+    val errors: List<GraphQLResponseError> = emptyList(),
+    val extensions: GraphQLValue.ObjectValue? = null,
+)
+```
+
+`GraphQLData` distinguishes a missing `data` entry (`GraphQLData.Absent`) from an explicit `data: null` (`GraphQLData.Present(null)`). Error `message` is required and non-null, error `path` is typed (`GraphQLPathSegment.Field`/`Index`), and `extensions` are `GraphQLValue.ObjectValue` trees. Use it as your Retrofit return type with your own model as the type parameter.
+
+## Legacy: GraphContainer / GraphError (`:compat`, deprecated)
+
+The deprecated serializer-coupled wrappers are still available through `:compat` (or `:library`) for the legacy `GraphConverter` flow:
 
 ```kotlin
 data class GraphContainer<T>(
@@ -134,11 +155,7 @@ data class GraphContainer<T>(
 )
 ```
 
-Use it as your Retrofit return type with your own model as the type parameter.
-
-## GraphError
-
-Common GraphQL error handling:
+Legacy error handling via `GraphErrorUtil`:
 
 ```kotlin
 fun Response<*>?.getError(): List<GraphError>? {
@@ -159,7 +176,9 @@ fun Response<*>?.getError(): List<GraphError>? {
 }
 ```
 
-## Alternative: Asset-Based Queries
+New code should use `GraphQLResponse`/`GraphQLResponseError` with the neutral factory instead.
+
+## Alternative: Asset-Based Queries (legacy, `:compat`)
 
 If you prefer runtime file discovery from `assets/` without code generation:
 
@@ -170,6 +189,7 @@ dependencies {
     implementation("com.github.AniTrend.retrofit-graphql:runtime:{tag}")
     implementation("com.github.AniTrend.retrofit-graphql:api:{tag}")
     implementation("com.github.AniTrend.retrofit-graphql:annotations:{tag}")
+    implementation("com.github.AniTrend.retrofit-graphql:compat:{tag}") // legacy GraphConverter/GraphContainer surface
 }
 ```
 
@@ -199,11 +219,13 @@ val builder = QueryContainerBuilder()
 val response = service.getMarketPlaceApps(builder)
 ```
 
-The `QueryContainerBuilder` is a holder for GraphQL variables, operation name, and persisted query extensions. It remains fully supported for projects that prefer manual construction.
+The `QueryContainerBuilder` is a holder for GraphQL variables, operation name, and persisted query extensions. It remains supported through `:compat` for projects that prefer manual construction, but it is deprecated.
 
 ## Further Reading
 
 - [Code Generation](Codegen) — Full codegen DSL reference
 - [Switching to Codegen](Codegen-Migration) — Migrating from asset-based to codegen
-- [GraphQL File Uploads](GraphQL-File-Uploads) — Multipart upload patterns
-- [Persisted Queries](Persisted-Queries) — APQ protocol setup
+- [GraphQL File Uploads](Sample/GraphQL-File-Uploads) — Multipart upload patterns
+- [Persisted Queries](Sample/Persisted-Queries) — APQ protocol setup
+- [Migration Guide](Migration-Guide) — Migrating from `:library` to modular dependencies
+- [Home](Home) — Project overview
